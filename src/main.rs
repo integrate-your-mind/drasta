@@ -77,7 +77,6 @@ fn main() -> anyhow::Result<()> {
             validate_render_args(width, height, ssaa, gamma, winding)?;
             let tile = make_tile(seed);
             let warp = Warp::print_gallery(gamma, winding);
-            let log_gamma = gamma.ln();
 
             let straight_pass = Pass {
                 view: View {
@@ -110,7 +109,7 @@ fn main() -> anyhow::Result<()> {
                 ink: palette::INK,
                 paper: palette::PAPER,
                 edge: palette::OCHRE,
-                sample: Sample::LogPolar { log_gamma },
+                sample: Sample::InverseSquare,
             };
 
             eprintln!(
@@ -153,7 +152,7 @@ fn main() -> anyhow::Result<()> {
                 ink: palette::INK,
                 paper: palette::PAPER,
                 edge: palette::OCHRE,
-                sample: Sample::LogPolar { log_gamma: gamma.ln() },
+                sample: Sample::InverseSquare,
             };
             eprintln!(
                 "drasta: rendering spiral {}x{} ssaa={} γ={} k={} …",
