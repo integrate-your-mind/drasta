@@ -77,6 +77,7 @@ fn main() -> anyhow::Result<()> {
             validate_render_args(width, height, ssaa, gamma, winding)?;
             let tile = make_tile(seed);
             let warp = Warp::print_gallery(gamma, winding);
+            let experiment_sample = experiment_warped_sample(gamma);
 
             let straight_pass = Pass {
                 view: View {
@@ -109,7 +110,7 @@ fn main() -> anyhow::Result<()> {
                 ink: palette::INK,
                 paper: palette::PAPER,
                 edge: palette::OCHRE,
-                sample: Sample::InverseSquare,
+                sample: experiment_sample,
             };
 
             eprintln!(
@@ -195,6 +196,22 @@ fn validate_render_args(
     // TODO: Mirror this validation in Warp::print_gallery or a fallible constructor
     // so non-CLI callers get the same defensive guardrails.
     Ok(())
+}
+
+fn experiment_warped_sample(gamma: f64) -> Sample {
+    match std::env::var("DRASTA_TILED").ok().as_deref() {
+        None | Some("") | Some("0") => Sample::InverseSquare,
+        Some(spec) => {
+            let (n, m) = match spec.split_once(',') {
+                Some((a, b)) => (a.parse::<f64>().unwrap_or(1.0), b.parse::<f64>().unwrap_or(1.0)),
+                None => {
+                    let v = spec.parse::<f64>().unwrap_or(1.0);
+                    (v, v)
+                }
+            };
+            Sample::LogPolarTiled { log_gamma: gamma.ln(), n, m }
+        }
+    }
 }
 
 fn make_tile(seed: u64) -> Tile {
