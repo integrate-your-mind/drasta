@@ -66,6 +66,12 @@ pub enum Sample {
     /// Fold `(1/c)·log(w / z₀)` scaled to unit periods on a lattice
     /// with basis `(log γ, 2π)`. Seam-free for print-gallery warps.
     LogPolar { log_gamma: f64 },
+    /// Like `LogPolar`, but with the lattice basis subdivided to
+    /// `(log γ / n, 2π / m)`. A `Δlog = 2πi` branch jump becomes the
+    /// integer lattice vector `(n, −m·k)`, so seam-freeness survives
+    /// for any positive integers `n, m`. Larger `n, m` cram more
+    /// tiles into the visible Cartesian viewport.
+    LogPolarTiled { log_gamma: f64, n: f64, m: f64 },
 }
 
 /// Render parameters specific to a single image.
@@ -131,6 +137,19 @@ fn shade_sample(pass: &Pass, world: Complex64) -> Linear {
             }
             let log_coord = pass.warp.inv_c * rel.ln();
             Complex64::new(log_coord.re / log_gamma, log_coord.im / TAU)
+        }
+        Sample::LogPolarTiled { log_gamma, n, m } => {
+            let rel = world / pass.warp.z0;
+            if rel.norm_sqr() == 0.0
+                || !log_gamma.is_finite()
+                || log_gamma <= 0.0
+                || !(n > 0.0)
+                || !(m > 0.0)
+            {
+                return pass.background;
+            }
+            let log_coord = pass.warp.inv_c * rel.ln();
+            Complex64::new(log_coord.re * n / log_gamma, log_coord.im * m / TAU)
         }
     };
 
@@ -269,6 +288,25 @@ mod tests {
             let w = Complex64::new(x, y);
             let c = shade_sample(&p, w);
             assert!(c.r.is_finite() && c.g.is_finite() && c.b.is_finite());
+        }
+    }
+
+    /// Subdividing the LogPolar lattice to `(log γ / n, 2π / m)` must
+    /// keep the seam-free property: a `Δlog = 2πi` jump becomes the
+    /// integer source-step `(n, −m·k)`, which the integer fold absorbs.
+    #[test]
+    fn log_polar_tiled_has_no_branch_cut_seam() {
+        let log_gamma = 256.0_f64.ln();
+        for (n, m) in [(4.0, 4.0), (8.0, 8.0), (12.0, 12.0), (3.0, 5.0)] {
+            let lp = pass(Sample::LogPolarTiled { log_gamma, n, m });
+            let above = Complex64::new(-0.7, 1e-9);
+            let below = Complex64::new(-0.7, -1e-9);
+            let a = shade_sample(&lp, above);
+            let b = shade_sample(&lp, below);
+            assert!(
+                linear_distance(a, b) < 1e-6,
+                "LogPolarTiled n={n} m={m} must be continuous across the log branch cut, got {a:?} vs {b:?}"
+            );
         }
     }
 
