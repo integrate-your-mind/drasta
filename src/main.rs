@@ -47,6 +47,12 @@ enum Cmd {
         /// Nibble-shape RNG seed.
         #[arg(long, default_value_t = 7)]
         seed: u64,
+        /// LogPolarTiled radial subdivisions per γ-period.
+        #[arg(long, default_value_t = 12.0)]
+        tiled_n: f64,
+        /// LogPolarTiled angular subdivisions per 2π revolution.
+        #[arg(long, default_value_t = 8.0)]
+        tiled_m: f64,
         /// Output path.
         #[arg(long, default_value = "drasta.png")]
         out: PathBuf,
@@ -65,6 +71,12 @@ enum Cmd {
         winding: i32,
         #[arg(long, default_value_t = 7)]
         seed: u64,
+        /// LogPolarTiled radial subdivisions per γ-period.
+        #[arg(long, default_value_t = 12.0)]
+        tiled_n: f64,
+        /// LogPolarTiled angular subdivisions per 2π revolution.
+        #[arg(long, default_value_t = 8.0)]
+        tiled_m: f64,
         #[arg(long, default_value = "drasta-spiral.png")]
         out: PathBuf,
     },
@@ -73,11 +85,16 @@ enum Cmd {
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.command {
-        Cmd::Diptych { width, height, ssaa, gamma, winding, seed, out } => {
+        Cmd::Diptych { width, height, ssaa, gamma, winding, seed, tiled_n, tiled_m, out } => {
             validate_render_args(width, height, ssaa, gamma, winding)?;
+            validate_tiled_args(tiled_n, tiled_m)?;
             let tile = make_tile(seed);
             let warp = Warp::print_gallery(gamma, winding);
-            let experiment_sample = experiment_warped_sample(gamma);
+            let warped_sample = Sample::LogPolarTiled {
+                log_gamma: gamma.ln(),
+                n: tiled_n,
+                m: tiled_m,
+            };
 
             let straight_pass = Pass {
                 view: View {
@@ -110,12 +127,12 @@ fn main() -> anyhow::Result<()> {
                 ink: palette::INK,
                 paper: palette::PAPER,
                 edge: palette::OCHRE,
-                sample: experiment_sample,
+                sample: warped_sample,
             };
 
             eprintln!(
-                "drasta: rendering diptych {}x{} ssaa={} γ={} k={} …",
-                width, height, ssaa, gamma, winding
+                "drasta: rendering diptych {}x{} ssaa={} γ={} k={} tiled=({},{}) …",
+                width, height, ssaa, gamma, winding, tiled_n, tiled_m
             );
             eprintln!("  c = {:.4} + {:.4}i", warp.c.re, warp.c.im);
 
@@ -135,8 +152,9 @@ fn main() -> anyhow::Result<()> {
             )?;
             eprintln!("  wrote {}", out.display());
         }
-        Cmd::Spiral { width, height, ssaa, gamma, winding, seed, out } => {
+        Cmd::Spiral { width, height, ssaa, gamma, winding, seed, tiled_n, tiled_m, out } => {
             validate_render_args(width, height, ssaa, gamma, winding)?;
+            validate_tiled_args(tiled_n, tiled_m)?;
             let tile = make_tile(seed);
             let warp = Warp::print_gallery(gamma, winding);
             let pass = Pass {
@@ -153,11 +171,15 @@ fn main() -> anyhow::Result<()> {
                 ink: palette::INK,
                 paper: palette::PAPER,
                 edge: palette::OCHRE,
-                sample: Sample::InverseSquare,
+                sample: Sample::LogPolarTiled {
+                    log_gamma: gamma.ln(),
+                    n: tiled_n,
+                    m: tiled_m,
+                },
             };
             eprintln!(
-                "drasta: rendering spiral {}x{} ssaa={} γ={} k={} …",
-                width, height, ssaa, gamma, winding
+                "drasta: rendering spiral {}x{} ssaa={} γ={} k={} tiled=({},{}) …",
+                width, height, ssaa, gamma, winding, tiled_n, tiled_m
             );
             eprintln!("  c = {:.4} + {:.4}i", warp.c.re, warp.c.im);
             let t = std::time::Instant::now();
@@ -198,20 +220,14 @@ fn validate_render_args(
     Ok(())
 }
 
-fn experiment_warped_sample(gamma: f64) -> Sample {
-    match std::env::var("DRASTA_TILED").ok().as_deref() {
-        None | Some("") | Some("0") => Sample::InverseSquare,
-        Some(spec) => {
-            let (n, m) = match spec.split_once(',') {
-                Some((a, b)) => (a.parse::<f64>().unwrap_or(1.0), b.parse::<f64>().unwrap_or(1.0)),
-                None => {
-                    let v = spec.parse::<f64>().unwrap_or(1.0);
-                    (v, v)
-                }
-            };
-            Sample::LogPolarTiled { log_gamma: gamma.ln(), n, m }
-        }
+fn validate_tiled_args(tiled_n: f64, tiled_m: f64) -> anyhow::Result<()> {
+    if !(tiled_n > 0.0) {
+        bail!("tiled-n must be positive (got {tiled_n})");
     }
+    if !(tiled_m > 0.0) {
+        bail!("tiled-m must be positive (got {tiled_m})");
+    }
+    Ok(())
 }
 
 fn make_tile(seed: u64) -> Tile {
@@ -222,11 +238,28 @@ fn make_tile(seed: u64) -> Tile {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_render_args;
+    use super::{validate_render_args, validate_tiled_args};
 
     #[test]
     fn accepts_default_render_args() {
         assert!(validate_render_args(1600, 1600, 3, 256.0, 1).is_ok());
+    }
+
+    #[test]
+    fn accepts_default_tiled_args() {
+        assert!(validate_tiled_args(12.0, 8.0).is_ok());
+    }
+
+    #[test]
+    fn rejects_zero_tiled_n() {
+        let err = validate_tiled_args(0.0, 8.0).unwrap_err();
+        assert_eq!(err.to_string(), "tiled-n must be positive (got 0)");
+    }
+
+    #[test]
+    fn rejects_negative_tiled_m() {
+        let err = validate_tiled_args(12.0, -1.0).unwrap_err();
+        assert_eq!(err.to_string(), "tiled-m must be positive (got -1)");
     }
 
     #[test]
