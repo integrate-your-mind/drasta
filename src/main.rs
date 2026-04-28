@@ -80,6 +80,13 @@ enum Cmd {
         #[arg(long, default_value = "drasta-spiral.png")]
         out: PathBuf,
     },
+    /// Open a live wgpu viewer for the warped panel.
+    Viewer {
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -187,6 +194,12 @@ fn main() -> anyhow::Result<()> {
             eprintln!("  render: {:.2?}", t.elapsed());
             image::save_buffer(&out, &buf, width, height, image::ExtendedColorType::Rgb8)?;
             eprintln!("  wrote {}", out.display());
+        }
+        Cmd::Viewer { width, height } => {
+            if width == 0 || height == 0 {
+                bail!("viewer width/height must be > 0");
+            }
+            drasta::viewer::run(width, height)?;
         }
     }
     Ok(())

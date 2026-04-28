@@ -20,9 +20,11 @@
 //! - `render` — parallel CPU inverse-sampler with supersampled AA.
 
 pub mod color;
+pub mod gpu;
 pub mod nibble;
 pub mod render;
 pub mod tile;
+pub mod viewer;
 pub mod warp;
 
 pub use num_complex::Complex64 as C;
