@@ -27,7 +27,7 @@
 //! `Δ log = 2πi` becomes `Δ(log / c) = log γ − 2πi·k`, which under
 //! the basis `(log γ, 2π)` is exactly the integer vector `(1, −k)`.
 
-use crate::color::{palette, Linear};
+use crate::color::Linear;
 use crate::tile::Tile;
 use crate::warp::Warp;
 use num_complex::Complex64;
@@ -162,9 +162,21 @@ fn shade_sample(pass: &Pass, world: Complex64) -> Linear {
 }
 
 /// Stitch two passes horizontally with a narrow vertical divider.
-pub fn side_by_side(left: &[u8], right: &[u8], w: u32, h: u32, divider: u32) -> Vec<u8> {
+///
+/// `divider_color` lets the caller match the divider to the active
+/// palette's paper tone — a cream divider against a sepia print
+/// reads as a register defect, not a deliberate frame.
+pub fn side_by_side(
+    left: &[u8],
+    right: &[u8],
+    w: u32,
+    h: u32,
+    divider: u32,
+    divider_color: Linear,
+) -> Vec<u8> {
     let total_w = w * 2 + divider;
     let mut out = vec![0u8; (total_w * h * 3) as usize];
+    let [dr, dg, db] = divider_color.to_srgb_u8();
     for y in 0..h {
         let lstart = (y * w * 3) as usize;
         let rstart_src = (y * w * 3) as usize;
@@ -175,10 +187,9 @@ pub fn side_by_side(left: &[u8], right: &[u8], w: u32, h: u32, divider: u32) -> 
 
         for i in 0..divider {
             let pos = row_off + ((w + i) * 3) as usize;
-            let [r, g, b] = palette::PAPER.to_srgb_u8();
-            out[pos] = r;
-            out[pos + 1] = g;
-            out[pos + 2] = b;
+            out[pos] = dr;
+            out[pos + 1] = dg;
+            out[pos + 2] = db;
         }
 
         let right_off = row_off + ((w + divider) * 3) as usize;
@@ -191,6 +202,7 @@ pub fn side_by_side(left: &[u8], right: &[u8], w: u32, h: u32, divider: u32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::color::palette;
     use crate::nibble::Nibble;
 
     fn pass(sample: Sample) -> Pass {
