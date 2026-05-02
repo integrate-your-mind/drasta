@@ -20,7 +20,7 @@ use winit::window::{Window, WindowId};
 
 use crate::color::palette;
 use crate::gpu::{RenderParams, Renderer};
-use crate::nibble::Nibble;
+use crate::nibble::{Nibble, Role};
 use crate::tile::Tile;
 use crate::warp::Warp;
 
@@ -41,8 +41,8 @@ struct Scene {
 impl Scene {
     fn default(width: u32, height: u32) -> Self {
         let seed: u64 = 7;
-        let horizontal = Nibble::creature(seed);
-        let vertical = Nibble::creature(seed.wrapping_add(0xA5A5_A5A5));
+        let horizontal = Nibble::creature_with_role(seed, Role::Spine);
+        let vertical = Nibble::creature_with_role(seed.wrapping_add(0xA5A5_A5A5), Role::Limbs);
         // Touch Tile to keep the spec link explicit; we don't actually
         // call CPU fold from here.
         let _ = Tile::new(horizontal.clone(), vertical.clone());

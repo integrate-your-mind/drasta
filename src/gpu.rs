@@ -56,15 +56,15 @@ pub struct RenderParams {
 
     /// 6 fourier coeffs as (a, b, 0, 0).
     pub h_fourier: [[f32; 4]; 6],
-    /// 2 bumps as (center, width, amplitude, 0).
-    pub h_bumps: [[f32; 4]; 2],
+    /// 6 bumps as (center, width, amplitude, 0).
+    pub h_bumps: [[f32; 4]; 6],
     pub v_fourier: [[f32; 4]; 6],
-    pub v_bumps: [[f32; 4]; 2],
+    pub v_bumps: [[f32; 4]; 6],
 }
 
 impl RenderParams {
     /// Build params from a `Nibble` pair plus scalar fields.
-    /// Asserts that each nibble has exactly 6 fourier pairs and 2 bumps,
+    /// Asserts that each nibble has exactly 6 fourier pairs and 6 bumps,
     /// matching the `Nibble::creature` spec (src/nibble.rs).
     #[allow(clippy::too_many_arguments)]
     pub fn from_pieces(
@@ -87,9 +87,9 @@ impl RenderParams {
         vertical: &Nibble,
     ) -> Self {
         assert_eq!(horizontal.fourier.len(), 6, "horizontal must have 6 fourier pairs");
-        assert_eq!(horizontal.bumps.len(), 2, "horizontal must have 2 bumps");
+        assert_eq!(horizontal.bumps.len(), 6, "horizontal must have 6 bumps");
         assert_eq!(vertical.fourier.len(), 6, "vertical must have 6 fourier pairs");
-        assert_eq!(vertical.bumps.len(), 2, "vertical must have 2 bumps");
+        assert_eq!(vertical.bumps.len(), 6, "vertical must have 6 bumps");
 
         let mut h_fourier = [[0f32; 4]; 6];
         let mut v_fourier = [[0f32; 4]; 6];
@@ -99,8 +99,8 @@ impl RenderParams {
         for (i, (a, b)) in vertical.fourier.iter().enumerate() {
             v_fourier[i] = [*a as f32, *b as f32, 0.0, 0.0];
         }
-        let mut h_bumps = [[0f32; 4]; 2];
-        let mut v_bumps = [[0f32; 4]; 2];
+        let mut h_bumps = [[0f32; 4]; 6];
+        let mut v_bumps = [[0f32; 4]; 6];
         for (i, b) in horizontal.bumps.iter().enumerate() {
             h_bumps[i] = [b.center as f32, b.width as f32, b.amplitude as f32, 0.0];
         }

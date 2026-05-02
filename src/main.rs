@@ -7,7 +7,7 @@
 use anyhow::bail;
 use clap::{Parser, Subcommand};
 use drasta::color::palette;
-use drasta::nibble::Nibble;
+use drasta::nibble::{Nibble, Role};
 use drasta::render::{render, side_by_side, Pass, Sample, View};
 use drasta::tile::Tile;
 use drasta::warp::Warp;
@@ -244,8 +244,13 @@ fn validate_tiled_args(tiled_n: f64, tiled_m: f64) -> anyhow::Result<()> {
 }
 
 fn make_tile(seed: u64) -> Tile {
-    let h = Nibble::creature(seed);
-    let v = Nibble::creature(seed.wrapping_add(0xA5A5_A5A5));
+    // Top/bottom edges carry the spine (head + tail along x);
+    // left/right edges carry the limbs (front/hind pairs along y).
+    // Different roles break the 4-fold radial symmetry that comes
+    // from using the same template on both axes — without this the
+    // tile reads as a starburst rather than a creature.
+    let h = Nibble::creature_with_role(seed, Role::Spine);
+    let v = Nibble::creature_with_role(seed.wrapping_add(0xA5A5_A5A5), Role::Limbs);
     Tile::new(h, v)
 }
 

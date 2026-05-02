@@ -33,11 +33,11 @@ struct Params {
     ink: vec4<f32>,
     paper: vec4<f32>,
     edge: vec4<f32>,
-    // horizontal nibble: 6 fourier (a,b,0,0) + 2 bumps (center,width,amp,0)
+    // horizontal nibble: 6 fourier (a,b,0,0) + 6 bumps (center,width,amp,0)
     h_fourier: array<vec4<f32>, 6>,
-    h_bumps: array<vec4<f32>, 2>,
+    h_bumps: array<vec4<f32>, 6>,
     v_fourier: array<vec4<f32>, 6>,
-    v_bumps: array<vec4<f32>, 2>,
+    v_bumps: array<vec4<f32>, 6>,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -74,7 +74,7 @@ fn complex_ln(z: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(log(length(z)), atan2(z.y, z.x));
 }
 
-fn nibble_evaluate(fourier: array<vec4<f32>, 6>, bumps: array<vec4<f32>, 2>, t: f32) -> f32 {
+fn nibble_evaluate(fourier: array<vec4<f32>, 6>, bumps: array<vec4<f32>, 6>, t: f32) -> f32 {
     var sum: f32 = 0.0;
     var f = fourier;
     var b = bumps;
@@ -84,7 +84,7 @@ fn nibble_evaluate(fourier: array<vec4<f32>, 6>, bumps: array<vec4<f32>, 2>, t: 
         sum = sum + f[k].x * sin(theta);
         sum = sum + f[k].y * (cos(theta) - 1.0);
     }
-    for (var i: u32 = 0u; i < 2u; i = i + 1u) {
+    for (var i: u32 = 0u; i < 6u; i = i + 1u) {
         let center = b[i].x;
         let width = b[i].y;
         let amp = b[i].z;
