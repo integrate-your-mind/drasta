@@ -5,10 +5,10 @@
 //! rendered from the same tile, with the transcript-exact `c`.
 
 use anyhow::bail;
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use drasta::color::palette;
 use drasta::nibble::Nibble;
-use drasta::render::{render, side_by_side, Pass, Sample, View};
+use drasta::render::{render, side_by_side, FractalKind, Pass, Sample, View};
 use drasta::tile::Tile;
 use drasta::warp::Warp;
 use num_complex::Complex64;
@@ -87,6 +87,70 @@ enum Cmd {
         #[arg(long, default_value_t = 720)]
         height: u32,
     },
+    /// Render a Droste-warped escape-time fractal panel.
+    Fractal {
+        /// Which iterated map to evaluate.
+        #[arg(long, value_enum, default_value_t = FractalCli::Mandelbrot)]
+        kind: FractalCli,
+        /// Image width.
+        #[arg(long, default_value_t = 1600)]
+        width: u32,
+        /// Image height.
+        #[arg(long, default_value_t = 1600)]
+        height: u32,
+        /// Subpixel samples per axis (ssaa²).
+        #[arg(long, default_value_t = 2)]
+        ssaa: u32,
+        /// Droste scale γ for the warp.
+        #[arg(long, default_value_t = 256.0, allow_negative_numbers = true)]
+        gamma: f64,
+        /// Winding integer.
+        #[arg(long, default_value_t = 1)]
+        winding: i32,
+        /// Iteration cap.
+        #[arg(long, default_value_t = 256)]
+        max_iter: u32,
+        /// Bailout magnitude (must be ≥ 2.0 for stable smoothing).
+        #[arg(long, default_value_t = 4.0)]
+        escape_radius: f64,
+        /// Skip the warp — render the fractal in straight world space
+        /// for a side-by-side comparison.
+        #[arg(long, default_value_t = false)]
+        flat: bool,
+        /// Fold the warped source coord modulo the Droste lattice
+        /// `(log γ, 2π)` before iterating — produces a literally
+        /// Droste-periodic fractal field, recursively self-similar at
+        /// every γ-zoom step. Without it, the warp just conformally
+        /// distorts a single Mandelbrot.
+        #[arg(long, default_value_t = false)]
+        tile: bool,
+        /// World-space half-extent. Default 1.8 to match the spiral
+        /// panel; raise for flat Mandelbrot.
+        #[arg(long, default_value_t = 1.8)]
+        radius: f64,
+        /// Real part of the world-space view centre.
+        #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+        center_re: f64,
+        /// Imaginary part of the world-space view centre.
+        #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+        center_im: f64,
+        /// Julia seed real part (only used when `--kind julia`).
+        #[arg(long, default_value_t = -0.7, allow_negative_numbers = true)]
+        julia_re: f64,
+        /// Julia seed imaginary part.
+        #[arg(long, default_value_t = 0.27015, allow_negative_numbers = true)]
+        julia_im: f64,
+        /// Output path.
+        #[arg(long, default_value = "fractal.png")]
+        out: PathBuf,
+    },
+}
+
+#[derive(Copy, Clone, Debug, ValueEnum)]
+enum FractalCli {
+    Mandelbrot,
+    Julia,
+    Newton,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -200,6 +264,89 @@ fn main() -> anyhow::Result<()> {
                 bail!("viewer width/height must be > 0");
             }
             drasta::viewer::run(width, height)?;
+        }
+        Cmd::Fractal {
+            kind,
+            width,
+            height,
+            ssaa,
+            gamma,
+            winding,
+            max_iter,
+            escape_radius,
+            flat,
+            tile,
+            radius,
+            center_re,
+            center_im,
+            julia_re,
+            julia_im,
+            out,
+        } => {
+            validate_render_args(width, height, ssaa, gamma, winding)?;
+            if max_iter == 0 {
+                bail!("max-iter must be > 0");
+            }
+            if !(escape_radius >= 2.0) {
+                bail!("escape-radius must be ≥ 2.0 for stable smoothing (got {escape_radius})");
+            }
+            if !(radius > 0.0) {
+                bail!("radius must be positive (got {radius})");
+            }
+
+            let fractal = match kind {
+                FractalCli::Mandelbrot => FractalKind::Mandelbrot,
+                FractalCli::Julia => FractalKind::Julia(Complex64::new(julia_re, julia_im)),
+                FractalCli::Newton => FractalKind::Newton,
+            };
+            let warp = Warp::print_gallery(gamma, winding);
+            // Tile is unused on the fractal arm but Pass requires one.
+            let dummy_tile = make_tile(7);
+            let pass = Pass {
+                view: View {
+                    width,
+                    height,
+                    center: Complex64::new(center_re, center_im),
+                    radius,
+                    ssaa,
+                },
+                warp,
+                tile: dummy_tile,
+                background: palette::VOID,
+                ink: palette::INK,
+                paper: palette::PAPER,
+                edge: palette::OCHRE,
+                sample: Sample::FractalEscape {
+                    kind: fractal,
+                    max_iter,
+                    escape_radius,
+                    warped: !flat,
+                    tile_period: if tile {
+                        Some((gamma.ln(), std::f64::consts::TAU))
+                    } else {
+                        None
+                    },
+                },
+            };
+            eprintln!(
+                "drasta: rendering fractal {:?} {}x{} ssaa={} γ={} k={} max_iter={} R={} {}{} …",
+                kind,
+                width,
+                height,
+                ssaa,
+                gamma,
+                winding,
+                max_iter,
+                escape_radius,
+                if flat { "flat" } else { "warped" },
+                if tile { " tiled" } else { "" }
+            );
+            eprintln!("  c = {:.4} + {:.4}i", warp.c.re, warp.c.im);
+            let t = std::time::Instant::now();
+            let buf = render(&pass);
+            eprintln!("  render: {:.2?}", t.elapsed());
+            image::save_buffer(&out, &buf, width, height, image::ExtendedColorType::Rgb8)?;
+            eprintln!("  wrote {}", out.display());
         }
     }
     Ok(())
