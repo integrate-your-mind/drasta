@@ -5,14 +5,40 @@
 //! rendered from the same tile, with the transcript-exact `c`.
 
 use anyhow::bail;
-use clap::{Parser, Subcommand};
-use drasta::color::palette;
+use clap::{Parser, Subcommand, ValueEnum};
+use drasta::color::Palette;
 use drasta::nibble::Nibble;
 use drasta::render::{render, side_by_side, Pass, Sample, View};
 use drasta::tile::Tile;
 use drasta::warp::Warp;
 use num_complex::Complex64;
 use std::path::PathBuf;
+
+#[derive(Copy, Clone, Debug, ValueEnum)]
+enum PaletteName {
+    /// v0 cream/ink/ochre/void — the canonical default.
+    Current,
+    /// Bumped-contrast variant of `current` — bone paper, inkier ink.
+    Escher,
+    /// Warm browns on cream — etched-print sepia.
+    Sepia,
+    /// Deep blue-black ink on warm ivory — Escher 1956 litho register.
+    Litho,
+    /// Modernist duotone — deep teal ink on icy paper, hot magenta edge.
+    DuotoneCyan,
+}
+
+impl PaletteName {
+    fn resolve(self) -> Palette {
+        match self {
+            PaletteName::Current => Palette::current(),
+            PaletteName::Escher => Palette::escher(),
+            PaletteName::Sepia => Palette::sepia(),
+            PaletteName::Litho => Palette::litho(),
+            PaletteName::DuotoneCyan => Palette::duotone_cyan(),
+        }
+    }
+}
 
 #[derive(Parser)]
 #[command(
@@ -53,6 +79,18 @@ enum Cmd {
         /// LogPolarTiled angular subdivisions per 2π revolution.
         #[arg(long, default_value_t = 8.0)]
         tiled_m: f64,
+        /// Palette preset.
+        #[arg(long, value_enum, default_value_t = PaletteName::Current)]
+        palette: PaletteName,
+        /// Real part of the warped panel's view centre. Defaults to 0.
+        #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+        center_re: f64,
+        /// Imag part of the warped panel's view centre. Defaults to 0.
+        #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+        center_im: f64,
+        /// Half-extent of the warped panel along its short axis. Defaults to 1.8.
+        #[arg(long, default_value_t = 1.8)]
+        radius: f64,
         /// Output path.
         #[arg(long, default_value = "drasta.png")]
         out: PathBuf,
@@ -77,6 +115,18 @@ enum Cmd {
         /// LogPolarTiled angular subdivisions per 2π revolution.
         #[arg(long, default_value_t = 8.0)]
         tiled_m: f64,
+        /// Palette preset.
+        #[arg(long, value_enum, default_value_t = PaletteName::Current)]
+        palette: PaletteName,
+        /// Real part of the view centre. Defaults to 0.
+        #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+        center_re: f64,
+        /// Imag part of the view centre. Defaults to 0.
+        #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+        center_im: f64,
+        /// Half-extent along the short axis. Defaults to 1.8.
+        #[arg(long, default_value_t = 1.8)]
+        radius: f64,
         #[arg(long, default_value = "drasta-spiral.png")]
         out: PathBuf,
     },
@@ -92,9 +142,25 @@ enum Cmd {
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.command {
-        Cmd::Diptych { width, height, ssaa, gamma, winding, seed, tiled_n, tiled_m, out } => {
+        Cmd::Diptych {
+            width,
+            height,
+            ssaa,
+            gamma,
+            winding,
+            seed,
+            tiled_n,
+            tiled_m,
+            palette,
+            center_re,
+            center_im,
+            radius,
+            out,
+        } => {
             validate_render_args(width, height, ssaa, gamma, winding)?;
             validate_tiled_args(tiled_n, tiled_m)?;
+            validate_view_args(radius)?;
+            let pal = palette.resolve();
             let tile = make_tile(seed);
             let warp = Warp::print_gallery(gamma, winding);
             let warped_sample = Sample::LogPolarTiled {
@@ -113,10 +179,10 @@ fn main() -> anyhow::Result<()> {
                 },
                 warp,
                 tile: tile.clone(),
-                background: palette::PAPER,
-                ink: palette::INK,
-                paper: palette::PAPER,
-                edge: palette::OCHRE,
+                background: pal.paper,
+                ink: pal.ink,
+                paper: pal.paper,
+                edge: pal.edge,
                 sample: Sample::Straight,
             };
 
@@ -124,29 +190,29 @@ fn main() -> anyhow::Result<()> {
                 view: View {
                     width,
                     height,
-                    center: Complex64::new(0.0, 0.0),
-                    radius: 1.8,
+                    center: Complex64::new(center_re, center_im),
+                    radius,
                     ssaa,
                 },
                 warp,
                 tile: tile.clone(),
-                background: palette::VOID,
-                ink: palette::INK,
-                paper: palette::PAPER,
-                edge: palette::OCHRE,
+                background: pal.background,
+                ink: pal.ink,
+                paper: pal.paper,
+                edge: pal.edge,
                 sample: warped_sample,
             };
 
             eprintln!(
-                "drasta: rendering diptych {}x{} ssaa={} γ={} k={} tiled=({},{}) …",
-                width, height, ssaa, gamma, winding, tiled_n, tiled_m
+                "drasta: rendering diptych {}x{} ssaa={} γ={} k={} tiled=({},{}) palette={:?} centre=({:.3},{:.3}) r={} …",
+                width, height, ssaa, gamma, winding, tiled_n, tiled_m, palette, center_re, center_im, radius
             );
             eprintln!("  c = {:.4} + {:.4}i", warp.c.re, warp.c.im);
 
             let t = std::time::Instant::now();
             let left = render(&straight_pass);
             let right = render(&warped_pass);
-            let stitched = side_by_side(&left, &right, width, height, 16);
+            let stitched = side_by_side(&left, &right, width, height, 16, pal.paper);
             let full_w = width * 2 + 16;
             eprintln!("  render: {:.2?}", t.elapsed());
 
@@ -159,25 +225,41 @@ fn main() -> anyhow::Result<()> {
             )?;
             eprintln!("  wrote {}", out.display());
         }
-        Cmd::Spiral { width, height, ssaa, gamma, winding, seed, tiled_n, tiled_m, out } => {
+        Cmd::Spiral {
+            width,
+            height,
+            ssaa,
+            gamma,
+            winding,
+            seed,
+            tiled_n,
+            tiled_m,
+            palette,
+            center_re,
+            center_im,
+            radius,
+            out,
+        } => {
             validate_render_args(width, height, ssaa, gamma, winding)?;
             validate_tiled_args(tiled_n, tiled_m)?;
+            validate_view_args(radius)?;
+            let pal = palette.resolve();
             let tile = make_tile(seed);
             let warp = Warp::print_gallery(gamma, winding);
             let pass = Pass {
                 view: View {
                     width,
                     height,
-                    center: Complex64::new(0.0, 0.0),
-                    radius: 1.8,
+                    center: Complex64::new(center_re, center_im),
+                    radius,
                     ssaa,
                 },
                 warp,
                 tile,
-                background: palette::VOID,
-                ink: palette::INK,
-                paper: palette::PAPER,
-                edge: palette::OCHRE,
+                background: pal.background,
+                ink: pal.ink,
+                paper: pal.paper,
+                edge: pal.edge,
                 sample: Sample::LogPolarTiled {
                     log_gamma: gamma.ln(),
                     n: tiled_n,
@@ -185,8 +267,8 @@ fn main() -> anyhow::Result<()> {
                 },
             };
             eprintln!(
-                "drasta: rendering spiral {}x{} ssaa={} γ={} k={} tiled=({},{}) …",
-                width, height, ssaa, gamma, winding, tiled_n, tiled_m
+                "drasta: rendering spiral {}x{} ssaa={} γ={} k={} tiled=({},{}) palette={:?} centre=({:.3},{:.3}) r={} …",
+                width, height, ssaa, gamma, winding, tiled_n, tiled_m, palette, center_re, center_im, radius
             );
             eprintln!("  c = {:.4} + {:.4}i", warp.c.re, warp.c.im);
             let t = std::time::Instant::now();
@@ -243,6 +325,13 @@ fn validate_tiled_args(tiled_n: f64, tiled_m: f64) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn validate_view_args(radius: f64) -> anyhow::Result<()> {
+    if !(radius > 0.0) {
+        bail!("radius must be positive (got {radius})");
+    }
+    Ok(())
+}
+
 fn make_tile(seed: u64) -> Tile {
     let h = Nibble::creature(seed);
     let v = Nibble::creature(seed.wrapping_add(0xA5A5_A5A5));
@@ -251,7 +340,7 @@ fn make_tile(seed: u64) -> Tile {
 
 #[cfg(test)]
 mod tests {
-    use super::{validate_render_args, validate_tiled_args};
+    use super::{validate_render_args, validate_tiled_args, validate_view_args};
 
     #[test]
     fn accepts_default_render_args() {
@@ -294,5 +383,16 @@ mod tests {
             err.to_string(),
             "singular parameters: gamma=1 with winding=0 gives a NaN warp"
         );
+    }
+
+    #[test]
+    fn accepts_default_view_radius() {
+        assert!(validate_view_args(1.8).is_ok());
+    }
+
+    #[test]
+    fn rejects_non_positive_radius() {
+        let err = validate_view_args(0.0).unwrap_err();
+        assert_eq!(err.to_string(), "radius must be positive (got 0)");
     }
 }
